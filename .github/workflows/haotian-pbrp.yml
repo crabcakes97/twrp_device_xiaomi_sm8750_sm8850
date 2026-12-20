@@ -1,0 +1,125 @@
+name: Haotian PitchBlack Android 14 port QA
+
+on:
+  push:
+    branches: [haotian-pbrp-qa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: haotian-pbrp-qa
+  cancel-in-progress: false
+
+jobs:
+  recoveryimage:
+    if: github.ref == 'refs/heads/haotian-pbrp-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      YARP_PLATFORM: sm8750
+      PB_BUILD_DEVICE: haotian
+      EXPECTED_TREE: 583bd15f1381fb14dc4d4a8252a0a3f36cba16e8
+    steps:
+      - name: Check out the fork
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare dedicated Android source workspace
+        shell: bash
+        run: |
+          git merge-base --is-ancestor "$EXPECTED_TREE" HEAD
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/swift /opt/hostedtoolcache
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential curl flex g++-multilib gcc-multilib git-lfs gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses-dev libssl-dev libxml2-utils lzop patchelf pngcrush python3 python-is-python3 rsync squashfs-tools xsltproc zip zlib1g-dev
+          sudo apt-get clean
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fL --retry 3 https://storage.googleapis.com/git-repo-downloads/repo -o "$RUNNER_TEMP/bin/repo"
+          chmod 755 "$RUNNER_TEMP/bin/repo"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_TOP=$RUNNER_TEMP/haotian-pbrp-a14" >> "$GITHUB_ENV"
+          df -h "$RUNNER_TEMP"
+          free -h
+
+      - name: Sync PitchBlack minimal manifest
+        shell: bash
+        run: |
+          git config --global user.name 'Haotian PitchBlack CI'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mkdir -p "$ANDROID_TOP"
+          cd "$ANDROID_TOP"
+          repo init --depth=1 -u https://github.com/PitchBlackRecoveryProject/manifest_pb.git -b android-14.0 -g default,-darwin,-mips,-notdefault
+          git -C .repo/manifests checkout --detach 64fd80912e957bf3fb8cc373f4d1b63684b499bc
+          repo sync -c -j4 --no-clone-bundle --no-tags --fail-fast
+          repo manifest -r -o "$RUNNER_TEMP/haotian-pbrp-manifest.xml"
+          df -h "$ANDROID_TOP"
+
+      - name: Stage the SM8750 device tree
+        shell: bash
+        run: |
+          tree="$ANDROID_TOP/device/xiaomi/sm8750"
+          mkdir -p "$tree"
+          git archive HEAD | tar -x -C "$tree" --exclude=.github
+          grep -Fx 'import /platform/sm8750/init' "$tree/recovery/root/platform/sku/haotian.rc"
+          grep -Eq '^BOARD_AVB_ENABLE[[:space:]]*:=[[:space:]]*true([[:space:]]|$)' "$tree/BoardConfig.mk"
+          sed -i -E '/^PLATFORM_VERSION(_LAST_STABLE)?[[:space:]]*:=/d; /^((PLATFORM|VENDOR|BOOT)_SECURITY_PATCH)[[:space:]]*:=/d' "$tree/BoardConfig.mk"
+          sed -i -E '/^ro\.adb\.secure=/d; /^vendor\.gatekeeper\.(disable_spu|is_security_level_spu)=/d' "$tree/system.prop"
+          printf '%s\n' 'ro.adb.secure=1' >> "$tree/system.prop"
+          sed -i -E '/^TW_INCLUDE_WIFI[[:space:]]*:=[[:space:]]*true/s/true$/false/; /^TARGET_RECOVERY_DEVICE_MODULES[[:space:]]*\+=[[:space:]]*wpa_supplicant_recovery wpa_cli_recovery$/d' "$tree/BoardConfig.mk"
+          pb="$ANDROID_TOP/vendor/pb/config/common.mk"
+          test -f "$pb"
+          sed -i -E '/^PB_DISABLE_DEFAULT_(DM_VERITY|TREBLE_COMP)[[:space:]]*[+:?]?=/s/true/false/' "$pb"
+          grep -Eq '^PB_DISABLE_DEFAULT_DM_VERITY[[:space:]]*[+:?]?=[[:space:]]*false([[:space:]]|$)' "$pb"
+          grep -Eq '^PB_DISABLE_DEFAULT_TREBLE_COMP[[:space:]]*[+:?]?=[[:space:]]*false([[:space:]]|$)' "$pb"
+          sed -i 's#vendor/twrp/config/common.mk#vendor/pb/config/common.mk#' "$tree/device.mk"
+          { printf '%s\n' 'PB_CODE := haotian'; sed -E 's/^(PRODUCT_NAME[[:space:]]*:?=[[:space:]]*)twrp_sm8750/\1pb_sm8750/' "$tree/twrp_sm8750.mk"; } > "$tree/pb_sm8750.mk"
+          grep -Eq '^PRODUCT_NAME[[:space:]]*:?=[[:space:]]*pb_sm8750$' "$tree/pb_sm8750.mk"
+          printf '%s\n' 'PRODUCT_MAKEFILES := $(LOCAL_DIR)/pb_sm8750.mk' 'COMMON_LUNCH_CHOICES := pb_sm8750-eng' > "$tree/AndroidProducts.mk"
+
+      - name: Compile PitchBlack recovery image
+        shell: bash
+        run: |
+          cd "$ANDROID_TOP"
+          export LC_ALL=C
+          set +eu
+          set +o pipefail
+          source build/envsetup.sh
+          rc=$?
+          set -eo pipefail
+          test "$rc" -eq 0
+          lunch pb_sm8750-eng
+          m -j2 recoveryimage
+
+      - name: Verify and collect development artifact
+        shell: bash
+        run: |
+          out="$ANDROID_TOP/out/target/product/sm8750/recovery.img"
+          python3 - "$out" <<'PY'
+          import pathlib
+          import struct
+          import sys
+          p = pathlib.Path(sys.argv[1])
+          with p.open("rb") as f:
+              header = f.read(48)
+          assert len(header) == 48 and header[:8] == b"ANDROID!", "invalid recovery image"
+          assert struct.unpack_from("<I", header, 40)[0] == 4, "expected header version 4"
+          assert 4096 < p.stat().st_size <= 104857600, "recovery partition overflow"
+          PY
+          dest="$RUNNER_TEMP/haotian-pbrp-qa"
+          mkdir -p "$dest"
+          cp "$out" "$dest/PitchBlack-haotian-SM8750-A14-Port-QA-recovery.img"
+          cp "$RUNNER_TEMP/haotian-pbrp-manifest.xml" "$dest/"
+          cd "$dest"
+          sha256sum ./*.img > SHA256SUMS
+          printf 'device=haotian (Xiaomi 15 Pro)\nplatform=sm8750\nbase_tree=%s\ncommit=%s\nverification=static header only; not phone tested\n' "$EXPECTED_TREE" "$GITHUB_SHA" > BUILD.txt
+
+      - name: Upload the test-only artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: haotian-pbrp-android14-qa
+          path: ${{ runner.temp }}/haotian-pbrp-qa/
+          if-no-files-found: error
+          retention-days: 14
