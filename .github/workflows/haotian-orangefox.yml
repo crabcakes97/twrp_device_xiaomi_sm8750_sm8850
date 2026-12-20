@@ -20,6 +20,9 @@ jobs:
     env:
       YARP_PLATFORM: sm8750
       FOX_BUILD_DEVICE: haotian
+      FOX_TARGET_DEVICES: haotian
+      FOX_VANILLA_BUILD: '1'
+      FOX_INSTALLER_DISABLE_AUTOREBOOT: '1' 
       EXPECTED_TREE: 583bd15f1381fb14dc4d4a8252a0a3f36cba16e8
     steps:
       - name: Check out the fork
@@ -70,12 +73,43 @@ jobs:
           mkdir -p "$tree"
           git archive HEAD | tar -x -C "$tree" --exclude=.github
           grep -Fx 'import /platform/sm8750/init' "$tree/recovery/root/platform/sku/haotian.rc"
+          sed -i -E '/^TW_(EXTRA_LANGUAGES|DEFAULT_LANGUAGE)[[:space:]]*:?=/d' "$tree/BoardConfig.mk"
+          printf '%s\n' 'TW_EXTRA_LANGUAGES := true' 'TW_DEFAULT_LANGUAGE := en' >> "$tree/BoardConfig.mk"
           grep -Eq '^BOARD_AVB_ENABLE[[:space:]]*:=[[:space:]]*true([[:space:]]|$)' "$tree/BoardConfig.mk"
           sed -i -E '/^PLATFORM_VERSION(_LAST_STABLE)?[[:space:]]*:=/d; /^((PLATFORM|VENDOR|BOOT)_SECURITY_PATCH)[[:space:]]*:=/d' "$tree/BoardConfig.mk"
           sed -i -E '/^ro\.adb\.secure=/d; /^vendor\.gatekeeper\.(disable_spu|is_security_level_spu)=/d' "$tree/system.prop"
           printf '%s\n' 'ro.adb.secure=1' >> "$tree/system.prop"
           sed -i -E '/^TW_INCLUDE_WIFI[[:space:]]*:=[[:space:]]*true/s/true$/false/; /^TARGET_RECOVERY_DEVICE_MODULES[[:space:]]*\+=[[:space:]]*wpa_supplicant_recovery wpa_cli_recovery$/d' "$tree/BoardConfig.mk"
           test -f "$ANDROID_TOP/vendor/twrp/config/common.mk"
+
+      - name: Guard the upstream installer to dedicated haotian recovery
+        shell: bash
+        run: |
+          installer="$ANDROID_TOP/vendor/recovery/installer/META-INF/com/google/android/update-binary"
+          python3 - "$installer" <<'PY'
+          import pathlib
+          import sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          entry = "CheckRequirements() {"
+          assert s.count(entry) == 1
+          s = s.replace(entry, entry + r"""
+             [ "$BOOTMODE" = "false" ] || abort "Use this QA ZIP only from recovery."
+             [ "$($GETPROP ro.boot.hardware.sku)" = "haotian" ] || abort "Xiaomi 15 Pro (haotian) only."
+             [ -b "${RECOVERY_PARTITION}_a" ] && [ -b "${RECOVERY_PARTITION}_b" ] || abort "Dedicated recovery partitions not found."
+          """)
+          part_test = '[ -z "$part_size" ] && part_size="0"'
+          assert s.count(part_test) == 1
+          s = s.replace(part_test, part_test + r"""
+              [ "$part_size" -gt 0 ] || abort "Dedicated recovery is required; won't touch boot or vendor_boot."
+              for qa_slot in _a _b; do
+                qa_size=$(blockdev --getsize64 "${RECOVERY_PARTITION}$qa_slot") || abort "Cannot verify recovery partition size."
+                [ "$(FileSize recovery.img)" -le "$qa_size" ] || abort "Recovery image does not fit both recovery slots."
+              done
+          """)
+          p.write_text(s)
+          PY
+          bash -n "$installer"
 
       - name: Compile OrangeFox recovery image
         shell: bash
@@ -106,12 +140,36 @@ jobs:
           assert struct.unpack_from("<I", header, 40)[0] == 4, "expected header version 4"
           assert 4096 < p.stat().st_size <= 104857600, "recovery partition overflow"
           PY
+          lang_root="$ANDROID_TOP/out/target/product/sm8750/recovery/root/twres/languages"
+          test -s "$lang_root/en.xml"
+          test -s "$lang_root/zh_CN.xml"
           dest="$RUNNER_TEMP/haotian-orangefox-qa"
           mkdir -p "$dest"
+          shopt -s nullglob
+          packages=("$(dirname "$out")"/OrangeFox-*.zip)
+          test "${#packages[@]}" -eq 1
+          zip_path="${packages[0]}"
+          python3 - "$zip_path" "$out" <<'PY'
+          import hashlib
+          import pathlib
+          import re
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              assert "recovery.img" in z.namelist()
+              script = z.read("META-INF/com/google/android/update-binary").decode()
+              assert any(n.startswith("sdcard/Fox/") for n in z.namelist())
+              assert "Xiaomi 15 Pro (haotian) only." in script
+              for option, value in (("FOX_VANILLA_BUILD", "1"), ("FOX_PATCH_VBMETA_FLAG", "0"), ("FOX_VENDOR_BOOT_RECOVERY", "0")):
+                  assert re.search(r"(?m)^" + option + r'="?'+ value + r'"?$', script), option
+              assert hashlib.sha256(z.read("recovery.img")).digest() == hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).digest()
+          PY
+          cp "$zip_path" "$dest/OrangeFox-haotian-SM8750-A16-QA-installer.zip"
           cp "$out" "$dest/OrangeFox-haotian-SM8750-A16-QA-recovery.img"
           cp "$RUNNER_TEMP/haotian-fox-manifest.xml" "$dest/"
           cd "$dest"
-          sha256sum ./*.img > SHA256SUMS
+          sha256sum ./*.img ./*.zip > SHA256SUMS
           printf 'device=haotian (Xiaomi 15 Pro)\nplatform=sm8750\nbase_tree=%s\ncommit=%s\nverification=static header only; not phone tested\n' "$EXPECTED_TREE" "$GITHUB_SHA" > BUILD.txt
 
       - name: Upload the test-only artifact
