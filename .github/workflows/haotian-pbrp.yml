@@ -118,6 +118,43 @@ jobs:
                                              '\tinvocationEnv["GOMAXPROCS"] = "2"'))
           PY
 
+      - name: Restore PitchBlack ZIP and image picker
+        shell: bash
+        run: |
+          cd "$ANDROID_TOP/bootable/recovery"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          theme = Path("gui/theme/common/portrait.xml")
+          old = theme.read_text()
+          original = 'extn=".zip,.ozip,.ZIP,.OZIP,.img,.IMG"'
+          fixed = 'extn=".zip;.ozip;.ZIP;.OZIP;.img;.IMG"'
+          assert old.count(original) == 1
+          updated = old.replace(original, fixed)
+          install = ET.fromstring(re.search(r'<page name="install">.*?</page>', updated, re.S)[0])
+          extensions = install.find("./fileselector/filter").attrib["extn"].split(";")
+          prefixes = install.find("./fileselector/prfxfilter").attrib["prfx"].split(";")
+          for name in ("recovery.img", "RECOVERY.IMG", "update.zip", "UPDATE.ZIP", "update.ozip", "Magisk.apk"):
+              assert name.endswith(tuple(extensions)) or name.startswith(tuple(prefixes)), name
+          assert not "recovery.img.txt".endswith(tuple(extensions))
+          for ext, page in (("img", "flashimage_confirm"), ("zip", "flash_confirm"), ("ozip", "flash_confirm")):
+              assert any(
+                  action.find(f'./conditions/condition[@var1="pb_file_extn"][@var2="{ext}"]') is not None
+                  and action.find(f'./actions/action[@function="page"][.="{page}"]') is not None
+                  for action in install.findall("./action")
+              ), (ext, page)
+
+          action = Path("gui/action.cpp")
+          cpp = action.read_text()
+          marker = 'std::string extn = (dot != std::string::npos) ? arg.substr(dot + 1) : "";'
+          assert cpp.count(marker) == 1
+          normalize = "\n\t\tfor (char& c : extn) {\n\t\t\tif (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');\n\t\t}"
+          action.write_text(cpp.replace(marker, marker + normalize))
+          theme.write_text(updated)
+          PY
+
       - name: Compile the community PitchBlack Android 16 recovery image
         shell: bash
         run: |
