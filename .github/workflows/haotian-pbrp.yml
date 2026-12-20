@@ -1,4 +1,4 @@
-name: Haotian PitchBlack Android 14 port QA
+name: Haotian PitchBlack Android 16 community-port QA
 
 on:
   push:
@@ -19,7 +19,10 @@ jobs:
     timeout-minutes: 240
     env:
       YARP_PLATFORM: sm8750
-      PB_BUILD_DEVICE: haotian
+      PBRP_TREE: 6d7e4bbd217ed5667e9a5bdc1fbc97cb46831287
+      GOGC: '50'
+      GOMEMLIMIT: 9GiB
+      GOMAXPROCS: '2' 
       EXPECTED_TREE: 583bd15f1381fb14dc4d4a8252a0a3f36cba16e8
     steps:
       - name: Check out the fork
@@ -40,20 +43,28 @@ jobs:
           curl -fL --retry 3 https://storage.googleapis.com/git-repo-downloads/repo -o "$RUNNER_TEMP/bin/repo"
           chmod 755 "$RUNNER_TEMP/bin/repo"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          echo "ANDROID_TOP=$RUNNER_TEMP/haotian-pbrp-a14" >> "$GITHUB_ENV"
+          echo "ANDROID_TOP=$RUNNER_TEMP/haotian-pbrp-a16" >> "$GITHUB_ENV"
           df -h "$RUNNER_TEMP"
           free -h
 
-      - name: Sync PitchBlack minimal manifest
+      - name: Sync Android 16 minimal manifest with PitchBlack recovery
         shell: bash
         run: |
           git config --global user.name 'Haotian PitchBlack CI'
           git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
           mkdir -p "$ANDROID_TOP"
           cd "$ANDROID_TOP"
-          repo init --depth=1 -u https://github.com/PitchBlackRecoveryProject/manifest_pb.git -b android-14.0 -g default,-darwin,-mips,-notdefault
-          test "$(git -C .repo/manifests rev-parse HEAD)" = 64fd80912e957bf3fb8cc373f4d1b63684b499bc
+          repo init --depth=1 -u https://github.com/TWRP-Test/platform_manifest_twrp_aosp.git -b twrp-16.0 -g default,-darwin
+          mkdir -p .repo/local_manifests
+          cat > .repo/local_manifests/haotian-pbrp.xml <<XML
+          <manifest>
+            <remote name="pitchblack-android16" fetch="https://github.com/ampereforest" />
+            <remove-project path="bootable/recovery" />
+            <project path="bootable/recovery" name="android_bootable_recovery_pbrp" remote="pitchblack-android16" revision="$PBRP_TREE" upstream="refs/heads/pbrp-16.0" />
+          </manifest>
+          XML
           repo sync -c -j4 --no-clone-bundle --no-tags --fail-fast
+          test "$(git -C bootable/recovery rev-parse HEAD)" = "$PBRP_TREE"
           repo manifest -r -o "$RUNNER_TEMP/haotian-pbrp-manifest.xml"
           df -h "$ANDROID_TOP"
 
@@ -71,17 +82,43 @@ jobs:
           sed -i -E '/^ro\.adb\.secure=/d; /^vendor\.gatekeeper\.(disable_spu|is_security_level_spu)=/d' "$tree/system.prop"
           printf '%s\n' 'ro.adb.secure=1' >> "$tree/system.prop"
           sed -i -E '/^TW_INCLUDE_WIFI[[:space:]]*:=[[:space:]]*true/s/true$/false/; /^TARGET_RECOVERY_DEVICE_MODULES[[:space:]]*\+=[[:space:]]*wpa_supplicant_recovery wpa_cli_recovery$/d' "$tree/BoardConfig.mk"
-          pb="$ANDROID_TOP/vendor/pb/config/common.mk"
-          test -f "$pb"
-          sed -i -E '/^PB_DISABLE_DEFAULT_(DM_VERITY|TREBLE_COMP)[[:space:]]*[+:?]?=/s/true/false/' "$pb"
-          grep -Eq '^PB_DISABLE_DEFAULT_DM_VERITY[[:space:]]*[+:?]?=[[:space:]]*false([[:space:]]|$)' "$pb"
-          grep -Eq '^PB_DISABLE_DEFAULT_TREBLE_COMP[[:space:]]*[+:?]?=[[:space:]]*false([[:space:]]|$)' "$pb"
-          sed -i 's#vendor/twrp/config/common.mk#vendor/pb/config/common.mk#' "$tree/device.mk"
-          { printf '%s\n' 'PB_CODE := haotian'; sed -E 's/^(PRODUCT_NAME[[:space:]]*:?=[[:space:]]*)twrp_sm8750/\1pb_sm8750/' "$tree/twrp_sm8750.mk"; } > "$tree/pb_sm8750.mk"
-          grep -Eq '^PRODUCT_NAME[[:space:]]*:?=[[:space:]]*pb_sm8750$' "$tree/pb_sm8750.mk"
-          printf '%s\n' 'PRODUCT_MAKEFILES := $(LOCAL_DIR)/pb_sm8750.mk' 'COMMON_LUNCH_CHOICES := pb_sm8750-eng' > "$tree/AndroidProducts.mk"
+          test -f "$ANDROID_TOP/vendor/twrp/config/common.mk"
 
-      - name: Compile PitchBlack recovery image
+      - name: Keep QA from changing verification or falsifying platform metadata
+        shell: bash
+        run: |
+          cd "$ANDROID_TOP"
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          def patch(name, expr, replacement):
+              path = pathlib.Path("bootable/recovery") / name
+              source = path.read_text()
+              updated, count = re.subn(expr, lambda _: replacement, source, flags=re.MULTILINE | re.DOTALL)
+              assert count == 1, (name, count)
+              path.write_text(updated)
+
+          patch("partitionmanager.cpp",
+                r"^static bool DoDisableAvb2\(.*?^bool TWPartitionManager::DisableAvb2\(const bool display_info\) \{.*?^\}",
+                "bool TWPartitionManager::DisableAvb2(const bool /*display_info*/) { return false; }")
+          patch("gui/action.cpp", r"^[ \t]*ADD_ACTION\(disableAVB2\);\n", "")
+          patch("twrp.cpp", r"^static void PrepareRecoveryProperties\(\) \{.*?^\}",
+                "static void PrepareRecoveryProperties() {}")
+          patch("twrpRepacker.cpp",
+                r"^[ \t]*if \(Repack_Options.Disable_Verity\)\n[^\n]*\n[ \t]*if \(Repack_Options.Disable_Force_Encrypt\)\n[^\n]*\n",
+                '\tif (Repack_Options.Disable_Verity || Repack_Options.Disable_Force_Encrypt) {\n'
+                '\t\tLOGERR("Refusing security-changing repack options\\n");\n\t\treturn false;\n\t}\n')
+          p = pathlib.Path("build/soong/ui/build/soong.go")
+          original = p.read_text()
+          marker = "invocationEnv := make(map[string]string)"
+          if original.count(marker) == 1:
+              p.write_text(original.replace(marker, marker + '\n\tinvocationEnv["GOGC"] = "50"\n'
+                                             '\tinvocationEnv["GOMEMLIMIT"] = "9GiB"\n'
+                                             '\tinvocationEnv["GOMAXPROCS"] = "2"'))
+          PY
+
+      - name: Compile the community PitchBlack Android 16 recovery image
         shell: bash
         run: |
           cd "$ANDROID_TOP"
@@ -92,8 +129,8 @@ jobs:
           rc=$?
           set -eo pipefail
           test "$rc" -eq 0
-          lunch pb_sm8750-eng
-          m -j2 recoveryimage
+          lunch twrp_sm8750-bp2a-eng
+          mka recoveryimage -j2
 
       - name: Verify and collect development artifact
         shell: bash
@@ -115,16 +152,16 @@ jobs:
           test -s "$lang_root/zh_CN.xml"
           dest="$RUNNER_TEMP/haotian-pbrp-qa"
           mkdir -p "$dest"
-          cp "$out" "$dest/PitchBlack-haotian-SM8750-A14-Port-QA-recovery.img"
+          cp "$out" "$dest/PitchBlack-haotian-SM8750-A16-Port-QA-recovery.img"
           cp "$RUNNER_TEMP/haotian-pbrp-manifest.xml" "$dest/"
           cd "$dest"
           sha256sum ./*.img > SHA256SUMS
-          printf 'device=haotian (Xiaomi 15 Pro)\nplatform=sm8750\nbase_tree=%s\ncommit=%s\nverification=static header only; not phone tested\n' "$EXPECTED_TREE" "$GITHUB_SHA" > BUILD.txt
+          printf 'device=haotian (Xiaomi 15 Pro)\nplatform=sm8750\nbase_tree=%s\ncommit=%s\nrecovery_source=%s\nverification=static header only; not phone tested\n' "$EXPECTED_TREE" "$GITHUB_SHA" "$PBRP_TREE" > BUILD.txt
 
       - name: Upload the test-only artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: haotian-pbrp-android14-qa
+          name: haotian-pbrp-android16-port-qa
           path: ${{ runner.temp }}/haotian-pbrp-qa/
           if-no-files-found: error
           retention-days: 14
