@@ -9,7 +9,7 @@ This fork adds two independent QA build branches for the **Xiaomi 15 Pro (haotia
 | Recovery | Branch and builds | Expected outputs |
 |---|---|---|
 | OrangeFox | [haotian-orangefox-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-orangefox-qa) · [Actions](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-orangefox.yml) | Minimal Android 16, full OrangeFox installer ZIP plus standalone `recovery.img` |
-| PitchBlack (PBRP) | [haotian-pbrp-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-pbrp-qa) · [Actions](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-pbrp.yml) | Experimental port on the minimal Android 14 manifest; standalone `recovery.img` |
+| PitchBlack (PBRP) | [haotian-pbrp-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-pbrp-qa) · [Actions](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-pbrp.yml) | Unofficial [Android 16 community port](https://github.com/ampereforest/android_bootable_recovery_pbrp/tree/6d7e4bbd217ed5667e9a5bdc1fbc97cb46831287) on the minimal TWRP 16 manifest; standalone `recovery.img` |
 
 English is the default. Simplified Chinese is selectable when the build passes the language checks. On a successful Actions run, open **Artifacts**. The OrangeFox installer ZIP is **inside** the Actions artifact archive; they are not interchangeable.
 
@@ -24,7 +24,7 @@ English is the default. Simplified Chinese is selectable when the build passes t
 | 恢复环境 | 分支及构建 | 预期产物 |
 |---|---|---|
 | OrangeFox | [haotian-orangefox-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-orangefox-qa) · [构建记录](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-orangefox.yml) | Android 16 精简源码；完整 OrangeFox 安装 ZIP 和独立的 `recovery.img` |
-| PitchBlack（PBRP） | [haotian-pbrp-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-pbrp-qa) · [构建记录](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-pbrp.yml) | 基于 Android 14 精简清单的实验性移植；独立的 `recovery.img` |
+| PitchBlack（PBRP） | [haotian-pbrp-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-pbrp-qa) · [构建记录](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-pbrp.yml) | 基于 TWRP 16 精简清单的非官方 [Android 16 社区移植版](https://github.com/ampereforest/android_bootable_recovery_pbrp/tree/6d7e4bbd217ed5667e9a5bdc1fbc97cb46831287)；独立的 `recovery.img` |
 
 默认语言为英语。构建通过语言检查后，可在界面切换为简体中文。请在成功的 Actions 构建页面查看 **Artifacts（构建产物）**。OrangeFox 安装 ZIP 位于 Actions 外层压缩包内，两者不是同一个文件。
 
