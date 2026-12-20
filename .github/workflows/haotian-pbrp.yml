@@ -52,7 +52,7 @@ jobs:
           mkdir -p "$ANDROID_TOP"
           cd "$ANDROID_TOP"
           repo init --depth=1 -u https://github.com/PitchBlackRecoveryProject/manifest_pb.git -b android-14.0 -g default,-darwin,-mips,-notdefault
-          git -C .repo/manifests checkout --detach 64fd80912e957bf3fb8cc373f4d1b63684b499bc
+          test "$(git -C .repo/manifests rev-parse HEAD)" = 64fd80912e957bf3fb8cc373f4d1b63684b499bc
           repo sync -c -j4 --no-clone-bundle --no-tags --fail-fast
           repo manifest -r -o "$RUNNER_TEMP/haotian-pbrp-manifest.xml"
           df -h "$ANDROID_TOP"
@@ -64,6 +64,8 @@ jobs:
           mkdir -p "$tree"
           git archive HEAD | tar -x -C "$tree" --exclude=.github
           grep -Fx 'import /platform/sm8750/init' "$tree/recovery/root/platform/sku/haotian.rc"
+          sed -i -E '/^TW_(EXTRA_LANGUAGES|DEFAULT_LANGUAGE)[[:space:]]*:?=/d' "$tree/BoardConfig.mk"
+          printf '%s\n' 'TW_EXTRA_LANGUAGES := true' 'TW_DEFAULT_LANGUAGE := en' >> "$tree/BoardConfig.mk"
           grep -Eq '^BOARD_AVB_ENABLE[[:space:]]*:=[[:space:]]*true([[:space:]]|$)' "$tree/BoardConfig.mk"
           sed -i -E '/^PLATFORM_VERSION(_LAST_STABLE)?[[:space:]]*:=/d; /^((PLATFORM|VENDOR|BOOT)_SECURITY_PATCH)[[:space:]]*:=/d' "$tree/BoardConfig.mk"
           sed -i -E '/^ro\.adb\.secure=/d; /^vendor\.gatekeeper\.(disable_spu|is_security_level_spu)=/d' "$tree/system.prop"
@@ -108,6 +110,9 @@ jobs:
           assert struct.unpack_from("<I", header, 40)[0] == 4, "expected header version 4"
           assert 4096 < p.stat().st_size <= 104857600, "recovery partition overflow"
           PY
+          lang_root="$ANDROID_TOP/out/target/product/sm8750/recovery/root/twres/languages"
+          test -s "$lang_root/en.xml"
+          test -s "$lang_root/zh_CN.xml"
           dest="$RUNNER_TEMP/haotian-pbrp-qa"
           mkdir -p "$dest"
           cp "$out" "$dest/PitchBlack-haotian-SM8750-A14-Port-QA-recovery.img"
