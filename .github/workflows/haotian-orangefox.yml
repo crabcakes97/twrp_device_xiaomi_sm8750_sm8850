@@ -20,7 +20,6 @@ jobs:
     env:
       YARP_PLATFORM: sm8750
       FOX_BUILD_DEVICE: haotian
-      FOX_TARGET_DEVICES: haotian
       FOX_VANILLA_BUILD: '1'
       FOX_INSTALLER_DISABLE_AUTOREBOOT: '1' 
       EXPECTED_TREE: 583bd15f1381fb14dc4d4a8252a0a3f36cba16e8
@@ -111,6 +110,28 @@ jobs:
           p.write_text(s)
           PY
           bash -n "$installer"
+          packager="$ANDROID_TOP/vendor/recovery/OrangeFox_vendor.sh"
+          python3 - "$packager" "$installer" <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+          import tempfile
+          p, installer = map(pathlib.Path, sys.argv[1:])
+          source = p.read_text()
+          old = r"""  sed -i -e "s|^TARGET_DEVICE=.*|TARGET_DEVICE=\"$FOX_DEVICE\"|" $F"""
+          assert source.count(old) == 1, "OrangeFox target stamping changed"
+          new = old.replace("$FOX_DEVICE", "haotian")
+          p.write_text(source.replace(old, new))
+          with tempfile.TemporaryDirectory(prefix="fox-target-fixture-") as temp:
+              f = pathlib.Path(temp) / "update-binary"
+              f.write_bytes(installer.read_bytes())
+              subprocess.run(["bash", "-e", "-c", 'F="$1"; FOX_DEVICE=sm8750;\n' + new, "_", str(f)], check=True)
+              lines = f.read_text().splitlines()
+              assert [line for line in lines if line.startswith("TARGET_DEVICE=")] == ['TARGET_DEVICE="haotian"']
+              assert 'TARGET_DEVICE_ALT=""' in lines
+              assert 'Xiaomi 15 Pro (haotian) only.' in f.read_text()
+          PY
+          bash -n "$packager"
 
       - name: Compile OrangeFox recovery image
         shell: bash
