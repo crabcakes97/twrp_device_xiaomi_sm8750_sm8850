@@ -1,3 +1,41 @@
+# Xiaomi 15 Pro (haotian) recovery QA / 小米 15 Pro（haotian）恢复环境测试
+
+[English](#english) · [简体中文](#简体中文)
+
+## English
+
+This fork adds two independent QA build branches for the **Xiaomi 15 Pro (haotian, Snapdragon SM8750)**. Both target the dedicated recovery partition and build `recovery.img`, not `boot.img` or `vendor_boot.img`.
+
+| Recovery | Branch and builds | Expected outputs |
+|---|---|---|
+| OrangeFox | [haotian-orangefox-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-orangefox-qa) · [Actions](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-orangefox.yml) | Minimal Android 16, full OrangeFox installer ZIP plus standalone `recovery.img` |
+| PitchBlack (PBRP) | [haotian-pbrp-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-pbrp-qa) · [Actions](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-pbrp.yml) | Experimental port on the minimal Android 14 manifest; standalone `recovery.img` |
+
+English is the default. Simplified Chinese is selectable when the build passes the language checks. On a successful Actions run, open **Artifacts**. The OrangeFox installer ZIP is **inside** the Actions artifact archive; they are not interchangeable.
+
+**QA only.** A successful build does not establish that it boots on the phone. QEMU checks cover rendering, padding, clipping, and English/Chinese layout where the ramdisk can run; they do not verify the real display, touch, decryption, or installation. Do not flash these builds on another SKU.
+
+**QA maintainer:** chicken friend king ([@crabcakes97](https://github.com/crabcakes97)). Thanks to [lingqiqi5211 and upstream contributors](https://github.com/lingqiqi5211/twrp_device_xiaomi_sm8750_sm8850), [OrangeFox](https://gitlab.com/OrangeFox), and [PitchBlack Recovery Project](https://github.com/PitchBlackRecoveryProject).
+
+## 简体中文
+
+此分叉为 **小米 15 Pro（代号 haotian，骁龙 SM8750）** 提供两个独立的测试分支。两者均面向独立 Recovery 分区，生成 `recovery.img`，而非 `boot.img` 或 `vendor_boot.img`。
+
+| 恢复环境 | 分支及构建 | 预期产物 |
+|---|---|---|
+| OrangeFox | [haotian-orangefox-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-orangefox-qa) · [构建记录](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-orangefox.yml) | Android 16 精简源码；完整 OrangeFox 安装 ZIP 和独立的 `recovery.img` |
+| PitchBlack（PBRP） | [haotian-pbrp-qa](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/tree/haotian-pbrp-qa) · [构建记录](/crabcakes97/twrp_device_xiaomi_sm8750_sm8850/actions/workflows/haotian-pbrp.yml) | 基于 Android 14 精简清单的实验性移植；独立的 `recovery.img` |
+
+默认语言为英语。构建通过语言检查后，可在界面切换为简体中文。请在成功的 Actions 构建页面查看 **Artifacts（构建产物）**。OrangeFox 安装 ZIP 位于 Actions 外层压缩包内，两者不是同一个文件。
+
+**仅供测试。** 构建成功不代表能在真机启动。如果恢复环境可在 QEMU 中运行，将检查画面渲染、界面边距、内容裁切以及中英文布局；这不能验证真机屏幕、触控、解密或安装。请勿在其他机型上刷入。
+
+**测试分支维护者：** chicken friend king（[@crabcakes97](https://github.com/crabcakes97)）。感谢 [lingqiqi5211 和上游贡献者](https://github.com/lingqiqi5211/twrp_device_xiaomi_sm8750_sm8850)、[OrangeFox](https://gitlab.com/OrangeFox) 和 [PitchBlack Recovery Project](https://github.com/PitchBlackRecoveryProject)。
+
+---
+
+## Upstream device-tree documentation / 上游设备树文档
+
 # TWRP device tree for Xiaomi SM8750 / SM8850
 
 ## Devices
