@@ -96,6 +96,7 @@ jobs:
           s = s.replace(entry, entry + r"""
              [ "$BOOTMODE" = "false" ] || abort "Use this QA ZIP only from recovery."
              [ "$($GETPROP ro.boot.hardware.sku)" = "haotian" ] || abort "Xiaomi 15 Pro (haotian) only."
+             PRODUCT_DEVICE=haotian
              [ -b "${RECOVERY_PARTITION}_a" ] && [ -b "${RECOVERY_PARTITION}_b" ] || abort "Dedicated recovery partitions not found."
           """)
           part_test = '[ -z "$part_size" ] && part_size="0"'
@@ -116,6 +117,35 @@ jobs:
         run: |
           cd "$ANDROID_TOP"
           export LC_ALL=C
+          export GOGC=50 GOMEMLIMIT=9GiB GOMAXPROCS=2 SOONG_UNBUFFERED_OUTPUT=1
+          python3 - build/soong/ui/build/soong.go <<'PY'
+          import pathlib
+          import sys
+          p = pathlib.Path(sys.argv[1])
+          src = p.read_text()
+          anchor = "invocationEnv := make(map[string]string)"
+          if src.count(anchor) != 1:
+              raise SystemExit("OrangeFox Soong invocation changed; review the runner memory passthrough")
+          patch = """\n\tfor _, key := range []string{"GOGC", "GOMEMLIMIT", "GOMAXPROCS"} {
+          \t\tif value := os.Getenv(key); value != "" {
+          \t\t\tinvocationEnv[key] = value
+          \t\t}
+          \t}"""
+          p.write_text(src.replace(anchor, anchor + patch))
+          PY
+          git -C build/soong diff --check
+          (
+            while true; do
+              date -u
+              free -h
+              df -h .
+              grep -E '^(oom|oom_kill|max) ' /sys/fs/cgroup/memory.events 2>/dev/null || true
+              ps -eo pid,comm,rss --sort=-rss | head -n 9 || true
+              sleep 30
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
           set +eu
           set +o pipefail
           source build/envsetup.sh
@@ -161,7 +191,7 @@ jobs:
               script = z.read("META-INF/com/google/android/update-binary").decode()
               assert any(n.startswith("sdcard/Fox/") for n in z.namelist())
               assert "Xiaomi 15 Pro (haotian) only." in script
-              for option, value in (("FOX_VANILLA_BUILD", "1"), ("FOX_PATCH_VBMETA_FLAG", "0"), ("FOX_VENDOR_BOOT_RECOVERY", "0")):
+              for option, value in (("TARGET_DEVICE", "haotian"), ("FOX_VANILLA_BUILD", "1"), ("FOX_PATCH_VBMETA_FLAG", "0"), ("FOX_VENDOR_BOOT_RECOVERY", "0")):
                   assert re.search(r"(?m)^" + option + r'="?'+ value + r'"?$', script), option
               assert hashlib.sha256(z.read("recovery.img")).digest() == hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).digest()
           PY
