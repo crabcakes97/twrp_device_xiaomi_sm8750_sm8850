@@ -133,6 +133,41 @@ jobs:
           PY
           bash -n "$packager"
 
+      - name: Start the OrangeFox Binder manager with its existing SELinux domain
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$ANDROID_TOP"
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("bootable/recovery/etc")
+          service = root / "init/servicemanager.rc"
+          init = root / "init.rc"
+          stock = (
+              "on init\n"
+              "    start servicemanager\n\n"
+              "service servicemanager /system/bin/servicemanager\n"
+              "    user root\n"
+              "    group root readproc\n"
+              "    disabled\n"
+              "    seclabel u:r:recovery:s0\n"
+          )
+          target = (
+              "service servicemanager /system/bin/servicemanager\n"
+              "    disabled\n"
+              "    group system readproc\n"
+              "    user root\n"
+              "    onrestart setprop servicemanager.ready false\n"
+              "    seclabel u:r:servicemanager:s0\n"
+          )
+          anchor = "    symlink /dev/binderfs/vndbinder /dev/vndbinder\n"
+          text = init.read_text()
+          assert service.read_text() == stock, "OrangeFox servicemanager definition changed"
+          assert text.count(anchor) == 1 and "    start servicemanager\n" not in text
+          service.write_text(target)
+          init.write_text(text.replace(anchor, anchor + "    start servicemanager\n"))
+          PY
+
       - name: Compile OrangeFox recovery image
         shell: bash
         run: |
